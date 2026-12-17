@@ -34,7 +34,24 @@
   </span>
 </div>
 
-<main class="wrap">
+<!-- ============ 로그인 잠금 화면 ============ -->
+<div class="lock-screen" id="lockScreen" hidden>
+  <div class="lock-card">
+    <div class="logo-tile lock-tile" aria-hidden="true">OJ</div>
+    <p class="eyebrow">OH JUNYEONG STUDIO · PRIVATE</p>
+    <h1 class="lock-title">🔒 오준영 스튜디오</h1>
+    <p class="lock-sub">대표님 전용 오피스예요.<br />허용된 Google 계정으로 로그인하면 오피스가 열립니다.</p>
+    <button type="button" class="btn primary lock-btn" id="googleSignInBtn" data-action="google-signin">
+      <span class="g-mark" aria-hidden="true">G</span>
+      <span id="googleSignInLabel">dhwns032@gmail.com Google 계정으로 로그인</span>
+    </button>
+    <p class="lock-note" id="lockNote" hidden></p>
+    <button type="button" class="link-btn lock-signout" id="lockSignOut" data-action="google-signin" hidden>다른 계정으로 다시 로그인</button>
+    <p class="lock-foot">AI 비서(뮤즈·오피클·클로드)는 로그인 토큰으로 이 오피스에 접근합니다.</p>
+  </div>
+</div>
+
+<main class="wrap" id="appMain" hidden>
   <!-- 헤더 -->
   <section class="card header-card">
     <div class="logo-tile" aria-hidden="true">OJ</div>
@@ -47,6 +64,7 @@
         <span class="conn-chip" id="connChip" hidden></span>
       </div>
     </div>
+    <button type="button" class="btn ghost header-logout" data-action="signout" id="logoutBtn" hidden>로그아웃</button>
   </section>
 
   <!-- 요약 -->
@@ -217,7 +235,7 @@
         <button type="button" class="btn ghost" data-action="clear-firebase">이 브라우저 설정 지우기</button>
         <button type="button" class="btn primary" data-action="save-firebase">저장하고 연결</button>
       </div>
-      <p class="modal-hint">보안 규칙을 <code>"office": { ".read": true, ".write": true }</code>로 열어두면 앱과 외부 AI가 로그인 없이 접근할 수 있어요. 공개 URL이므로 민감한 내용은 넣지 마세요. <button type="button" class="link-btn" data-action="open-modal" data-modal="guide">규칙 예시 보기</button></p>
+      <p class="modal-hint">이 오피스는 <b>로그인한 계정만</b> 읽고 쓸 수 있게 잠겨 있어요(보안 규칙). 앱을 열면 대표님 Google 계정 로그인을 먼저 요청합니다. AI 비서는 아래 <b>🔗 AI 연동</b> 가이드의 토큰 방식으로 접근합니다. <button type="button" class="link-btn" data-action="open-modal" data-modal="guide">규칙 예시 보기</button></p>
     </div>
   </div>
 </div>
@@ -230,7 +248,8 @@
       <button type="button" class="icon-btn" data-action="close-modal" aria-label="닫기">✕</button>
     </div>
     <div class="modal-body">
-      <p class="modal-lead">Firebase Realtime Database의 REST API만 쓰면 뮤즈·오피클·클로드 어디서든 이 오피스에 실시간으로 글을 남기고 상태를 바꿀 수 있어요. 앱은 <code>onValue</code>로 구독 중이라 REST로 쓴 값이 화면에 바로 나타납니다.</p>
+      <p class="modal-lead">Firebase Realtime Database의 REST API로 뮤즈·오피클·클로드 어디서든 이 오피스에 글을 남기고 상태를 바꿀 수 있어요. 앱은 <code>onValue</code>로 구독 중이라 REST로 쓴 값이 화면에 바로 나타납니다.</p>
+      <p class="modal-lead">오피스는 이제 <b>로그인한 계정만</b> 읽고 쓸 수 있게 잠겨 있습니다. 아래 <b>0번</b>처럼 <code>idToken</code>을 먼저 받아 <code>?auth=$TOKEN</code>을 붙이세요.</p>
       <div class="base-url">
         <span>기준 URL</span>
         <code id="guideBase">https://ohjunyeong-office-default-rtdb.firebaseio.com</code>

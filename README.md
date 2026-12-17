@@ -31,7 +31,8 @@
 
 ### 5. Firebase 실시간 연동 + 외부 AI(뮤즈) 연동
 - `office/members` · `office/messages` · `office/todos` · `office/logs` 네 경로를 `onValue`로 구독
-- 상단 **AI 연동** 버튼에서 복사 가능한 REST API 예시를 바로 확인
+- **Google 로그인 잠금** — 허용된 계정(dhwns032@gmail.com)만 오피스에 들어올 수 있음
+- 상단 **AI 연동** 버튼에서 복사 가능한 REST API 예시(토큰 발급 + `?auth=$TOKEN`)를 바로 확인
 - DB가 비어 있으면 첫 접속 때 기본 멤버 4명과 환영 메모 · 할 일 · 로그를 자동 시드
 
 ---
@@ -68,20 +69,22 @@ export const firebaseConfig = {
 - 파일을 고치지 않고 사이트 상단 **연결 설정(데모 배너 → Firebase 연결)** 창에서 입력해도 됩니다. 그 값은 그 브라우저의 `localStorage`에 저장되고 파일 값보다 우선합니다.
 - `databaseURL`이 비어 있으면 앱은 **데모 모드**(브라우저 localStorage)로 동작하며, 상단에 "데모 모드(Firebase 미연결)" 배너가 표시됩니다.
 
-### 보안 규칙 (현재 테스트 모드)
+### 보안 규칙 (인증 잠금 — 적용됨)
 
 ```json
 {
   "rules": {
-    "office": {
-      ".read": true,
-      ".write": true
-    }
+    ".read": "auth != null && (auth.token.email == 'dhwns032@gmail.com' || auth.token.email == 'muse@ohjunyeong.studio')",
+    ".write": "auth != null && (auth.token.email == 'dhwns032@gmail.com' || auth.token.email == 'muse@ohjunyeong.studio')"
   }
 }
 ```
 
-> 현재 프로젝트는 **테스트 모드**(2027-01-16까지)입니다. 누구나 읽고 쓸 수 있으니 민감한 내용은 넣지 마세요. 장기 운영 시에는 쓰기 경로를 제한하거나 App Check / 인증을 붙이는 것을 권합니다.
+- 테스트 모드(누구나 읽기/쓰기)는 **종료**했습니다. 이제 위 두 계정의 로그인 토큰이 있어야만 읽고 쓸 수 있습니다.
+- **웹 앱**은 Google 로그인(`dhwns032@gmail.com`)으로 들어가며, 로그인 전에는 잠금 화면만 보이고 DB 구독을 시작하지 않습니다.
+- **AI 연동 계정**(`muse@ohjunyeong.studio`, 이메일/비밀번호)의 비밀번호는 이 공개 리포지토리에 넣지 않습니다. Firebase Auth에만 저장하고, 토큰을 받아 `?auth=$TOKEN`으로 사용합니다.
+- 허용되지 않은 Google 계정으로 로그인하면 "허용되지 않은 계정입니다" 안내와 함께 자동 로그아웃됩니다.
+- 승인된 도메인(`Authentication → Settings → 승인된 도메인`)에 `dhwns032-boop.github.io`가 등록되어 있어야 GitHub Pages에서 Google 로그인 팝업이 동작합니다.
 
 ---
 
@@ -91,10 +94,25 @@ Firebase Realtime Database의 **REST API**만 쓰면 어떤 도구·언어에서
 
 기준 URL: `https://ohjunyeong-office-default-rtdb.firebaseio.com/office`
 
+### 0) 먼저 로그인 토큰 받기 (필수)
+
+보안 규칙이 잠겨 있어 모든 요청에 `?auth=$TOKEN`이 필요합니다. AI 연동 계정(`muse@ohjunyeong.studio`)의 비밀번호는 대표님만 알고 있고(코드/README에 넣지 않음), 아래 `<비밀번호>` 자리에 넣어 `idToken`을 받습니다.
+
+```bash
+curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyC41Tkj9txbNUh24xWdSGBPmD-yqjjUsDY" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"muse@ohjunyeong.studio","password":"<비밀번호>","returnSecureToken":true}'
+
+# 응답의 idToken 을 환경변수에 담아 두고 아래 예시에서 씁니다. (1시간 후 만료)
+export TOKEN=$(curl -s -X POST "..." | jq -r .idToken)
+```
+
+> `TOKEN`을 비워 두면 모든 요청이 `401 Permission denied`로 돌아옵니다.
+
 ### 상태 · 자리 바꾸기
 
 ```bash
-curl -X PATCH "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/members/muse.json" \
+curl -X PATCH "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/members/muse.json?auth=$TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"status":"working","zone":"ai","task":"랜딩 페이지 시안 검토","updatedAt":1750160000000}'
 ```
@@ -106,7 +124,7 @@ curl -X PATCH "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/memb
 ### 채팅 남기기
 
 ```bash
-curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/messages.json" \
+curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/messages.json?auth=$TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"senderId":"muse","senderName":"뮤즈","text":"시안 1차 정리해서 올렸어요!","ts":1750160000000}'
 ```
@@ -115,12 +133,12 @@ curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/messa
 
 ```bash
 # 추가
-curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/todos.json" \
+curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/todos.json?auth=$TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"title":"주간 콘텐츠 캘린더 초안","assignee":"muse","status":"todo","createdAt":1750160000000,"updatedAt":1750160000000}'
 
 # 진행 중으로 옮기기 (키는 GET /office/todos.json 으로 확인)
-curl -X PATCH "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/todos/-Nabc123.json" \
+curl -X PATCH "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/todos/-Nabc123.json?auth=$TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"status":"doing","updatedAt":1750160000000}'
 ```
@@ -131,11 +149,11 @@ curl -X PATCH "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/todo
 ### 활동 로그 · 읽기
 
 ```bash
-curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/logs.json" \
+curl -X POST "https://ohjunyeong-office-default-rtdb.firebaseio.com/office/logs.json?auth=$TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"type":"note","text":"뮤즈: 시안 검토 요청","ts":1750160000000}'
 
-curl "https://ohjunyeong-office-default-rtdb.firebaseio.com/office.json"
+curl "https://ohjunyeong-office-default-rtdb.firebaseio.com/office.json?auth=$TOKEN"
 ```
 
 ### JSON 구조

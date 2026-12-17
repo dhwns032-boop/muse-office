@@ -11,6 +11,30 @@
 import { firebaseConfig as FILE_CONFIG, OFFICE_ROOT } from "./firebase-config.js";
 
 /* ============================================================
+   0. 인증 · 접근 제어
+   ------------------------------------------------------------
+   · Firebase Realtime Database 보안 규칙이 아래 두 계정만 허용합니다.
+       - 대표님(웹 로그인):  dhwns032@gmail.com
+       - AI 연동(REST):     muse@ohjunyeong.studio
+   · 로그인 전에는 RTDB 를 구독하지 않고 잠금 화면만 보입니다.
+   · AI 연동 계정의 비밀번호는 이 공개 코드에 넣지 않습니다(오직 Firebase Auth 에만).
+   ============================================================ */
+
+const ALLOWED_EMAILS = ["dhwns032@gmail.com", "muse@ohjunyeong.studio"];
+const FIREBASE_SDK = "https://www.gstatic.com/firebasejs/11.0.2/";
+const SUB_PATHS = ["members", "messages", "todos", "logs"];
+const SIGNIN_LABEL = "dhwns032@gmail.com Google 계정으로 로그인";
+
+const AUTH_ERROR_TEXT = {
+  "auth/popup-closed-by-user": "로그인 창을 닫아 로그인하지 않았어요",
+  "auth/cancelled-popup-request": "로그인 창을 닫아 로그인하지 않았어요",
+  "auth/unauthorized-domain": "이 도메인이 Firebase 승인된 도메인에 없어서 로그인할 수 없어요",
+  "auth/operation-not-allowed": "Firebase 에서 Google 로그인이 꺼져 있어요",
+  "auth/network-request-failed": "네트워크에 연결하지 못했어요",
+  "auth/internal-error": "로그인 처리 중 오류가 났어요",
+};
+
+/* ============================================================
    1. 상수
    ============================================================ */
 
@@ -87,6 +111,10 @@ const state = {
 };
 
 let store = null;
+let firebaseBundle = null;
+let sessionEmail = "";
+let subscribed = false;
+let pendingAuthNotice = "";
 
 /* ============================================================
    3. 도우미
@@ -355,6 +383,9 @@ function createDemoStore() {
     remove(path) {
       write(path, () => undefined);
     },
+    offAll() {
+      subs.length = 0;
+    },
     seed(data) {
       db = JSON.parse(JSON.stringify(data));
       persist();
@@ -384,18 +415,35 @@ function resolveConfig() {
   return merged;
 }
 
-async function createFirebaseStore(cfg) {
-  const appMod = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js");
-  const dbMod = await import("https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js");
+async function ensureFirebase(cfg) {
+  if (firebaseBundle) return firebaseBundle;
+  const appMod = await import(FIREBASE_SDK + "firebase-app.js");
+  const authMod = await import(FIREBASE_SDK + "firebase-auth.js");
+  const dbMod = await import(FIREBASE_SDK + "firebase-database.js");
   const app = appMod.initializeApp(cfg);
-  const db = dbMod.getDatabase(app);
+  firebaseBundle = {
+    app: app,
+    auth: authMod.getAuth(app),
+    db: dbMod.getDatabase(app),
+    authMod: authMod,
+    dbMod: dbMod,
+  };
+  return firebaseBundle;
+}
 
-  const node = (path) => dbMod.ref(db, path ? OFFICE_ROOT + "/" + path : OFFICE_ROOT);
+async function createFirebaseStore(cfg) {
+  const b = await ensureFirebase(cfg);
+  const dbMod = b.dbMod;
+
+  const node = (path) => dbMod.ref(b.db, path ? OFFICE_ROOT + "/" + path : OFFICE_ROOT);
 
   return {
     mode: "firebase",
     on(path, cb) {
       dbMod.onValue(node(path), (snap) => cb(snap.val() || {}));
+    },
+    offAll() {
+      SUB_PATHS.forEach((path) => dbMod.off(node(path)));
     },
     async set(path, value) {
       await dbMod.set(node(path), value);
@@ -417,34 +465,206 @@ async function createFirebaseStore(cfg) {
 }
 
 /* ============================================================
-   7. 부팅
+   7. 잠금 화면 · 로그인
    ============================================================ */
 
-async function boot() {
-  const cfg = resolveConfig();
+function showLockScreen(show) {
+  const lock = $("#lockScreen");
+  const main = $("#appMain");
+  if (lock) lock.hidden = !show;
+  if (main) main.hidden = !!show;
+}
 
-  if (cfg && cfg.databaseURL) {
-    try {
-      store = await createFirebaseStore(cfg);
-      state.mode = "firebase";
-    } catch (err) {
-      console.warn("[muse-office] Firebase 연결 실패 → 데모 모드", err);
-      store = createDemoStore();
-      state.mode = "demo";
+function setLockBusy(busy) {
+  const btn = $("#googleSignInBtn");
+  const label = $("#googleSignInLabel");
+  if (btn) {
+    btn.disabled = !!busy;
+    btn.classList.toggle("busy", !!busy);
+  }
+  if (label) label.textContent = busy ? "로그인 중…" : SIGNIN_LABEL;
+}
+
+function setLockNote(text, tone) {
+  const note = $("#lockNote");
+  if (note) {
+    note.hidden = !text;
+    note.textContent = text || "";
+    note.className = "lock-note" + (tone ? " " + tone : "");
+  }
+  const out = $("#lockSignOut");
+  if (out) out.hidden = !text;
+}
+
+async function signInWithGoogle() {
+  const b = firebaseBundle;
+  if (!b) {
+    toast("Firebase 설정을 찾지 못했어요");
+    return;
+  }
+  setLockNote("");
+  setLockBusy(true);
+
+  const provider = new b.authMod.GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+
+  try {
+    await b.authMod.signInWithPopup(b.auth, provider);
+  } catch (err) {
+    const code = (err && err.code) || "";
+    const popupBlocked =
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment" ||
+      code === "auth/web-storage-unsupported" ||
+      code === "auth/cancelled-popup-request";
+
+    if (popupBlocked) {
+      try {
+        await b.authMod.signInWithRedirect(b.auth, provider);
+        return;
+      } catch (redirectErr) {
+        setLockBusy(false);
+        setLockNote(
+          AUTH_ERROR_TEXT[(redirectErr && redirectErr.code) || ""] ||
+            "로그인하지 못했어요: " + ((redirectErr && redirectErr.message) || redirectErr),
+          "error"
+        );
+        return;
+      }
     }
-  } else {
-    store = createDemoStore();
-    state.mode = "demo";
+
+    setLockBusy(false);
+    setLockNote(
+      AUTH_ERROR_TEXT[code] || "로그인하지 못했어요: " + ((err && err.message) || err),
+      "error"
+    );
+  }
+}
+
+async function signOutNow() {
+  const b = firebaseBundle;
+  if (!b) return;
+  try {
+    await b.authMod.signOut(b.auth);
+    toast("로그아웃했어요");
+  } catch (err) {
+    toast("로그아웃하지 못했어요: " + ((err && err.message) || err));
+  }
+}
+
+function updateAccountUI(user) {
+  const btn = $("#logoutBtn");
+  if (btn) btn.hidden = !user;
+  const chip = $("#connChip");
+  if (chip) chip.title = user && user.email ? user.email : "";
+}
+
+async function handleAuthState(cfg, user) {
+  const b = firebaseBundle;
+  if (!b) return;
+
+  /* 로그아웃 · 미로그인 */
+  if (!user) {
+    sessionEmail = "";
+    subscribed = false;
+    if (store && store.offAll) store.offAll();
+    store = null;
+    updateAccountUI(null);
+    showLockScreen(true);
+    setLockBusy(false);
+    const notice = pendingAuthNotice;
+    pendingAuthNotice = "";
+    setLockNote(notice, notice ? "error" : "");
+    return;
   }
 
-  wireStaticUI();
+  const email = String(user.email || "").toLowerCase();
+
+  /* 허용되지 않은 계정 */
+  if (ALLOWED_EMAILS.indexOf(email) === -1) {
+    pendingAuthNotice =
+      "허용되지 않은 계정입니다 (" + (email || "이메일 없음") + "). 대표님 계정으로 로그인해 주세요.";
+    setLockBusy(false);
+    await b.authMod.signOut(b.auth);
+    return;
+  }
+
+  /* 허용된 계정 — 오피스 열기 */
+  sessionEmail = email;
+  try {
+    store = await createFirebaseStore(cfg);
+    state.mode = "firebase";
+  } catch (err) {
+    console.error("[muse-office] Firebase 연결 실패", err);
+    showLockScreen(true);
+    setLockBusy(false);
+    setLockNote("오피스에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.", "error");
+    return;
+  }
+
+  showLockScreen(false);
+  updateAccountUI(user);
+  paintMode();
+  setLockBusy(false);
+
+  if (!subscribed) {
+    subscribed = true;
+    subscribe();
+  }
+}
+
+/* ============================================================
+   8. 부팅
+   ============================================================ */
+
+function startDemo(cfg) {
+  store = createDemoStore();
+  state.mode = "demo";
+  showLockScreen(false);
+  updateAccountUI(null);
   paintMode();
 
-  if (state.mode === "demo" && cfg && cfg.databaseURL) {
+  if (cfg && cfg.databaseURL) {
     toast("Firebase에 연결하지 못해 데모 모드로 시작했어요");
   }
 
-  subscribe();
+  if (!subscribed) {
+    subscribed = true;
+    subscribe();
+  }
+}
+
+async function boot() {
+  const cfg = resolveConfig();
+  wireStaticUI();
+
+  if (!cfg || !cfg.databaseURL) {
+    startDemo(cfg);
+    return;
+  }
+
+  /* 로그인 전에는 잠금 화면만 — RTDB 구독은 인증 뒤에 시작합니다. */
+  showLockScreen(true);
+  setLockBusy(true);
+  setLockNote("");
+
+  try {
+    const b = await ensureFirebase(cfg);
+    b.authMod.getRedirectResult(b.auth).catch(() => null);
+    b.authMod.onAuthStateChanged(b.auth, (user) => {
+      handleAuthState(cfg, user).catch((err) => {
+        console.error("[muse-office] 인증 처리 실패", err);
+        setLockBusy(false);
+        setLockNote(
+          "로그인 처리 중 문제가 생겼어요: " + ((err && err.message) || err),
+          "error"
+        );
+      });
+    });
+  } catch (err) {
+    console.warn("[muse-office] Firebase 초기화 실패 → 데모 모드", err);
+    startDemo(cfg);
+  }
 }
 
 function subscribe() {
@@ -505,7 +725,9 @@ function paintMode() {
   const chip = $("#connChip");
   if (chip) {
     chip.hidden = false;
-    chip.textContent = live ? "● Firebase 실시간 연결" : "데모 모드 · 이 브라우저에만 저장";
+    chip.textContent = live
+      ? "● " + (sessionEmail ? sessionEmail + " · " : "") + "Firebase 실시간 연결"
+      : "데모 모드 · 이 브라우저에만 저장";
     chip.className = "conn-chip " + (live ? "live" : "demo");
   }
 
@@ -1251,18 +1473,37 @@ function fillGuide() {
   const cfg = resolveConfig() || {};
   const base = (cfg.databaseURL || "https://YOUR-PROJECT-default-rtdb.firebaseio.com").replace(/\/+$/, "");
   const office = base + "/" + OFFICE_ROOT;
+  const apiKey = cfg.apiKey || "<웹 API 키>";
 
   const baseEl = $("#guideBase");
   if (baseEl) baseEl.textContent = base;
 
+  const authToken = "?auth=$TOKEN";
+
   const sections = [
+    {
+      id: "gc0",
+      title: "0. 먼저 로그인 토큰 받기 (필수)",
+      method: "AUTH",
+      hint:
+        "보안 규칙이 잠겨 있어 모든 요청에 ?auth=$TOKEN 이 필요합니다. AI 연동 계정은 이메일/비밀번호 로그인으로 idToken 을 받아 사용해요. 비밀번호는 공개 코드에 넣지 않고 대표님이 직접 보관합니다.",
+      code:
+        'curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' +
+        apiKey +
+        '" \\\n' +
+        '  -H "Content-Type: application/json" \\\n' +
+        '  -d \'{"email":"muse@ohjunyeong.studio","password":"<비밀번호>","returnSecureToken":true}\'\n\n' +
+        "# 응답의 idToken 을 환경변수에 담아 두고, 아래 모든 예시에서 ?auth=$TOKEN 으로 씁니다.\n" +
+        "#   TOKEN=$(위 응답에서 jq -r .idToken)\n" +
+        "# idToken 은 발급 후 1시간이면 만료되니 그때 다시 받으세요.",
+    },
     {
       id: "gc1",
       title: "1. 상태 · 자리 바꾸기",
       method: "PATCH",
       hint: "경로: /office/members/{memberId}.json · memberId: muse · opicle · claude · junyeong",
       code:
-        'curl -X PATCH "' + office + '/members/muse.json" \\\n' +
+        'curl -X PATCH "' + office + '/members/muse.json' + authToken + '" \\\n' +
         '  -H "Content-Type: application/json" \\\n' +
         "  -d '{\"status\":\"working\",\"zone\":\"ai\",\"task\":\"랜딩 페이지 시안 검토\",\"updatedAt\":1750160000000}'\n\n" +
         "# status: working(작업 중) · talking(대화 중) · resting(휴식) · away(자리 비움)\n" +
@@ -1274,7 +1515,7 @@ function fillGuide() {
       method: "POST",
       hint: "경로: /office/messages.json — 키 자동 생성은 POST, 직접 지정은 PUT",
       code:
-        'curl -X POST "' + office + '/messages.json" \\\n' +
+        'curl -X POST "' + office + '/messages.json' + authToken + '" \\\n' +
         '  -H "Content-Type: application/json" \\\n' +
         "  -d '{\"senderId\":\"muse\",\"senderName\":\"뮤즈\",\"text\":\"시안 1차 정리해서 올렸어요!\",\"ts\":1750160000000}'",
     },
@@ -1284,11 +1525,11 @@ function fillGuide() {
       method: "POST",
       hint: "경로: /office/todos.json · status: todo · doing · done",
       code:
-        '# 추가\ncurl -X POST "' + office + '/todos.json" \\\n' +
+        '# 추가\ncurl -X POST "' + office + '/todos.json' + authToken + '" \\\n' +
         '  -H "Content-Type: application/json" \\\n' +
         "  -d '{\"title\":\"주간 콘텐츠 캘린더 초안\",\"assignee\":\"muse\",\"status\":\"todo\",\"createdAt\":1750160000000,\"updatedAt\":1750160000000}'\n\n" +
         "# 진행 중으로 옮기기 (키는 GET /office/todos.json 으로 확인)\n" +
-        'curl -X PATCH "' + office + '/todos/-Nabc123.json" \\\n' +
+        'curl -X PATCH "' + office + '/todos/-Nabc123.json' + authToken + '" \\\n' +
         '  -H "Content-Type: application/json" \\\n' +
         "  -d '{\"status\":\"doing\",\"updatedAt\":1750160000000}'",
     },
@@ -1296,28 +1537,27 @@ function fillGuide() {
       id: "gc4",
       title: "4. 활동 로그 · 전체 읽기",
       method: "GET",
-      hint: "쓰기는 REST, 읽기는 브라우저에서도 그대로 열립니다",
+      hint: "쓰기도 읽기도 모두 로그인 토큰이 있어야 합니다(보안 규칙으로 잠금)",
       code:
-        '# 활동 로그 남기기\ncurl -X POST "' + office + '/logs.json" \\\n' +
+        '# 활동 로그 남기기\ncurl -X POST "' + office + '/logs.json' + authToken + '" \\\n' +
         '  -H "Content-Type: application/json" \\\n' +
         "  -d '{\"type\":\"note\",\"text\":\"뮤즈: 시안 검토 요청\",\"ts\":1750160000000}'\n\n" +
         "# 전체 상태 읽기\n" +
-        'curl "' + office + '.json"\n\n' +
+        'curl "' + office + '.json' + authToken + '"\n\n' +
         "# 멤버만 읽기\n" +
-        'curl "' + office + '/members.json"',
+        'curl "' + office + '/members.json' + authToken + '"',
     },
     {
       id: "gc5",
-      title: "5. 보안 규칙 예시",
+      title: "5. 보안 규칙 (지금 적용된 규칙)",
       method: "RULES",
-      hint: "Firebase 콘솔 → Realtime Database → 규칙. 테스트 모드는 2027-01-16까지 열려 있습니다.",
+      hint:
+        "테스트 모드는 끝났습니다. 이제 대표님 계정과 AI 연동 계정만 읽고 쓸 수 있어요.",
       code:
         "{\n" +
         '  "rules": {\n' +
-        '    "office": {\n' +
-        '      ".read": true,\n' +
-        '      ".write": true\n' +
-        "    }\n" +
+        '    ".read": "auth != null && (auth.token.email == \'dhwns032@gmail.com\' || auth.token.email == \'muse@ohjunyeong.studio\')",\n' +
+        '    ".write": "auth != null && (auth.token.email == \'dhwns032@gmail.com\' || auth.token.email == \'muse@ohjunyeong.studio\')"\n' +
         "  }\n" +
         "}",
     },
@@ -1415,6 +1655,12 @@ function wireStaticUI() {
     switch (action) {
       case "tab":
         setTab(target.dataset.tab);
+        break;
+      case "google-signin":
+        signInWithGoogle();
+        break;
+      case "signout":
+        signOutNow();
         break;
       case "select-member":
         selectMember(target.dataset.id);
