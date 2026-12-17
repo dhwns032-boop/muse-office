@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>오준영 스튜디오 · 뮤즈 오피스</title>
+<meta name="description" content="오준영의 1인 AI 오피스 — 오피클·뮤즈·클로드가 함께 일하는 실시간 가상 오피스" />
+<meta name="theme-color" content="#f7f2fc" />
+<meta property="og:title" content="오준영 스튜디오 · 뮤즈 오피스" />
+<meta property="og:description" content="오준영의 1인 AI 오피스 · 오피클·뮤즈·클로드가 함께 일하고 있어요" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238b5cf6'/%3E%3Cstop offset='1' stop-color='%23f0a6d8'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Ctext x='32' y='42' font-family='Helvetica,Arial' font-size='24' font-weight='700' fill='white' text-anchor='middle'%3EOJ%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div class="orbs" aria-hidden="true">
+  <span class="orb orb-1"></span>
+  <span class="orb orb-2"></span>
+  <span class="orb orb-3"></span>
+</div>
+
+<div class="demo-banner" id="demoBanner" hidden>
+  <span class="demo-pill">데모 모드 (Firebase 미연결)</span>
+  <span class="demo-text" id="demoText">지금은 이 브라우저에만 저장되는 체험 모드예요. Firebase를 연결하면 다른 기기와 AI 비서까지 실시간으로 이어집니다.</span>
+  <span class="demo-actions">
+    <button type="button" class="demo-btn" data-action="open-modal" data-modal="connect">Firebase 연결</button>
+    <button type="button" class="demo-btn ghost" data-action="open-modal" data-modal="guide">연동 가이드</button>
+  </span>
+</div>
+
+<main class="wrap">
+  <!-- 헤더 -->
+  <section class="card header-card">
+    <div class="logo-tile" aria-hidden="true">OJ</div>
+    <div class="header-body">
+      <p class="eyebrow">OH JUNYEONG STUDIO</p>
+      <h1>오준영 스튜디오</h1>
+      <p class="sub">오준영의 1인 AI 오피스 · 오피클·뮤즈·클로드가 함께 일하고 있어요</p>
+      <div class="header-badges">
+        <span class="badge"><span class="dot dot-live"></span>근무 중 <b id="badgeWorking">4</b> 명 · 대표 오준영 + AI 비서 <span id="badgeAiCount">3</span>명 ✨</span>
+        <span class="conn-chip" id="connChip" hidden></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 요약 -->
+  <section class="card summary-card">
+    <div class="summary-head">
+      <h2>AI 비서 <b id="aiCount">3</b>명이 사무실에 있어요</h2>
+      <div class="summary-actions">
+        <button type="button" class="btn ghost" data-action="open-modal" data-modal="guide">🔗 AI 연동</button>
+        <button type="button" class="btn primary" data-action="open-modal" data-modal="invite">+ 새 AI 초대</button>
+      </div>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="chips" id="memberChips"></div>
+  </section>
+
+  <!-- 탭 -->
+  <nav class="tabs" id="tabs" aria-label="오피스 화면">
+    <button type="button" class="tab" data-action="tab" data-tab="floor">전체 평면도</button>
+    <button type="button" class="tab" data-action="tab" data-tab="chat">사내 채팅방</button>
+    <button type="button" class="tab" data-action="tab" data-tab="office">대표실</button>
+    <button type="button" class="tab" data-action="tab" data-tab="board">할 일 보드</button>
+    <button type="button" class="tab" data-action="tab" data-tab="log">활동 로그</button>
+  </nav>
+
+  <!-- 전체 평면도 -->
+  <section class="card panel" id="panel-floor" data-panel="floor">
+    <div class="panel-head">
+      <div class="panel-title">
+        <span class="panel-icon">🗺️</span>
+        <div>
+          <h3>전체 평면도</h3>
+          <p>구역을 눌러 자리를 확인하고, 멤버를 선택해 상태와 자리를 바꿀 수 있어요</p>
+        </div>
+      </div>
+      <div class="legend" id="statusLegend"></div>
+    </div>
+    <div class="floor" id="floor"></div>
+    <div class="control" id="memberControl"></div>
+  </section>
+
+  <!-- 사내 채팅방 -->
+  <section class="card panel" id="panel-chat" data-panel="chat" hidden>
+    <div class="chat-head">
+      <div class="hash" aria-hidden="true">#</div>
+      <div>
+        <p class="chat-title">#오준영-스튜디오</p>
+        <p class="chat-sub" id="chatSub">부서원 4명 · 대표 오준영 · AI 비서 오피클·뮤즈·클로드</p>
+      </div>
+      <span class="chat-live" id="chatLive">실시간</span>
+    </div>
+    <div class="chat-feed" id="chatFeed" aria-live="polite"></div>
+    <div class="composer">
+      <div class="sender-row" id="senderChips"></div>
+      <div class="quick-row" id="quickPhrases"></div>
+      <div class="input-row">
+        <input id="chatInput" type="text" autocomplete="off" maxlength="1000" placeholder="선택한 직원/대표님 이름으로 협업 메모를 남기세요" aria-label="메시지 입력" />
+        <button type="button" class="btn send" data-action="send-chat">올리기</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 대표실 -->
+  <section class="card panel" id="panel-office" data-panel="office" hidden>
+    <div class="panel-head">
+      <div class="panel-title">
+        <span class="panel-icon">🪑</span>
+        <div>
+          <h3>대표실</h3>
+          <p>오준영 대표의 오늘 — 내 차례와 AI 비서 현황을 한 번에 봐요</p>
+        </div>
+      </div>
+      <button type="button" class="btn ghost" data-action="tab" data-tab="board">할 일 보드 열기 →</button>
+    </div>
+    <div class="office-grid">
+      <div class="mini-card">
+        <h4>내 차례 <span class="count" id="myTurnCount">0</span></h4>
+        <div id="myTurnList" class="mini-list"></div>
+      </div>
+      <div class="mini-card">
+        <h4>AI 비서 현황</h4>
+        <div id="officeMembers" class="mini-list"></div>
+      </div>
+      <div class="mini-card">
+        <h4>오늘의 협업 메모</h4>
+        <div id="officeNotes" class="mini-list"></div>
+      </div>
+      <div class="mini-card">
+        <h4>오늘의 활동</h4>
+        <div id="officeLogs" class="mini-list"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 할 일 보드 -->
+  <section class="card panel" id="panel-board" data-panel="board" hidden>
+    <div class="panel-head">
+      <div class="panel-title">
+        <span class="panel-icon">✅</span>
+        <div>
+          <h3>할 일 보드</h3>
+          <p>할 일 · 진행 중 · 완료 — 담당자를 정해 맡기고 옮기면 바로 반영돼요</p>
+        </div>
+      </div>
+    </div>
+    <form class="add-todo" id="addTodoForm" autocomplete="off">
+      <input id="todoInput" type="text" maxlength="120" placeholder="새 할 일을 적고 Enter" aria-label="새 할 일" />
+      <select id="todoAssignee" aria-label="담당자"></select>
+      <button type="submit" class="btn primary">추가</button>
+    </form>
+    <div class="board" id="board"></div>
+  </section>
+
+  <!-- 활동 로그 -->
+  <section class="card panel" id="panel-log" data-panel="log" hidden>
+    <div class="panel-head">
+      <div class="panel-title">
+        <span class="panel-icon">📜</span>
+        <div>
+          <h3>활동 로그</h3>
+          <p>상태 변경·할 일 변경·채팅이 자동으로 기록됩니다</p>
+        </div>
+      </div>
+      <button type="button" class="btn ghost" data-action="clear-logs">기록 비우기</button>
+    </div>
+    <div class="log-list" id="logList"></div>
+  </section>
+
+  <footer class="foot">
+    <span>오준영 스튜디오 · 뮤즈 오피스</span>
+    <span class="foot-sep">·</span>
+    <span id="footMode">데모 모드</span>
+    <span class="foot-sep">·</span>
+    <button type="button" class="link-btn" data-action="open-modal" data-modal="connect">연결 설정</button>
+    <button type="button" class="link-btn" data-action="open-modal" data-modal="guide">연동 가이드</button>
+  </footer>
+</main>
+
+<!-- ============ 모달: Firebase 연결 ============ -->
+<div class="modal-overlay" id="modal-connect" data-modal-root="connect" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="connectTitle">
+    <div class="modal-head">
+      <h3 id="connectTitle">Firebase Realtime Database 연결</h3>
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-lead">Database URL 하나만 있으면 바로 실시간 연결됩니다. 나머지는 선택 사항이에요.</p>
+      <ol class="steps">
+        <li><a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase 콘솔</a>에서 프로젝트를 만들고 <b>Realtime Database</b>를 생성합니다.</li>
+        <li>데이터베이스 상단의 URL(예: <code>https://muse-office-default-rtdb.asia-southeast1.firebasedatabase.app</code>)을 복사합니다.</li>
+        <li>아래에 붙여넣고 <b>저장하고 연결</b>을 누르면 이 브라우저에 저장됩니다. 리포지토리의 <code>firebase-config.js</code>를 고쳐도 됩니다.</li>
+      </ol>
+      <div class="field">
+        <label for="cfgDatabaseURL">databaseURL <span class="req">필수</span></label>
+        <input id="cfgDatabaseURL" type="url" placeholder="https://xxxx-default-rtdb.firebaseio.com" />
+      </div>
+      <details class="more-fields">
+        <summary>SDK 설정값 더 보기 (선택)</summary>
+        <div class="field"><label for="cfgApiKey">apiKey</label><input id="cfgApiKey" type="text" placeholder="AIza..." /></div>
+        <div class="field"><label for="cfgAuthDomain">authDomain</label><input id="cfgAuthDomain" type="text" placeholder="xxxx.firebaseapp.com" /></div>
+        <div class="field"><label for="cfgProjectId">projectId</label><input id="cfgProjectId" type="text" placeholder="muse-office" /></div>
+        <div class="field"><label for="cfgAppId">appId</label><input id="cfgAppId" type="text" placeholder="1:123456789:web:abcdef" /></div>
+        <div class="field"><label for="cfgStorageBucket">storageBucket</label><input id="cfgStorageBucket" type="text" placeholder="xxxx.appspot.com" /></div>
+        <div class="field"><label for="cfgSenderId">messagingSenderId</label><input id="cfgSenderId" type="text" placeholder="123456789" /></div>
+      </details>
+      <div class="test-result" id="cfgTestResult" hidden></div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-action="test-firebase">연결 확인</button>
+        <button type="button" class="btn ghost" data-action="clear-firebase">이 브라우저 설정 지우기</button>
+        <button type="button" class="btn primary" data-action="save-firebase">저장하고 연결</button>
+      </div>
+      <p class="modal-hint">보안 규칙을 <code>"office": { ".read": true, ".write": true }</code>로 열어두면 앱과 외부 AI가 로그인 없이 접근할 수 있어요. 공개 URL이므로 민감한 내용은 넣지 마세요. <button type="button" class="link-btn" data-action="open-modal" data-modal="guide">규칙 예시 보기</button></p>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 모달: 외부 AI 실시간 연동 가이드 ============ -->
+<div class="modal-overlay" id="modal-guide" data-modal-root="guide" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="modal-head">
+      <h3 id="guideTitle">뮤즈(Muse) 외부 실시간 연동 가이드</h3>
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-lead">Firebase Realtime Database의 REST API만 쓰면 뮤즈·오피클·클로드 어디서든 이 오피스에 실시간으로 글을 남기고 상태를 바꿀 수 있어요. 앱은 <code>onValue</code>로 구독 중이라 REST로 쓴 값이 화면에 바로 나타납니다.</p>
+      <div class="base-url">
+        <span>기준 URL</span>
+        <code id="guideBase">https://ohjunyeong-office-default-rtdb.firebaseio.com</code>
+      </div>
+
+      <div id="guideSections"></div>
+
+      <p class="modal-hint">값을 쓸 때 <code>updatedAt</code>, <code>ts</code>, <code>createdAt</code>은 밀리초 타임스탬프(예: <code>Date.now()</code>)를 넣어 주세요. 앱은 이 값을 기준으로 시간을 표시합니다.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 모달: 새 AI 초대 ============ -->
+<div class="modal-overlay" id="modal-invite" data-modal-root="invite" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="inviteTitle">
+    <div class="modal-head">
+      <h3 id="inviteTitle">새 AI 초대</h3>
+      <button type="button" class="icon-btn" data-action="close-modal" aria-label="닫기">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-lead">사무실에 새 AI 비서를 들여요. 이름과 역할만 정하면 자리와 상태를 골라 바로 배치됩니다.</p>
+      <div class="field"><label for="inviteName">이름 <span class="req">필수</span></label><input id="inviteName" type="text" maxlength="24" placeholder="예: 제미나이" /></div>
+      <div class="field"><label for="inviteRole">역할</label><input id="inviteRole" type="text" maxlength="40" placeholder="예: AI 비서 · 자료 조사" /></div>
+      <div class="field-row">
+        <div class="field"><label for="inviteZone">자리</label><select id="inviteZone"></select></div>
+        <div class="field"><label for="inviteStatus">상태</label><select id="inviteStatus"></select></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-action="close-modal">취소</button>
+        <button type="button" class="btn primary" data-action="invite-submit">사무실에 초대</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
