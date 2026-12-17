@@ -452,6 +452,10 @@ function subscribe() {
 
   store.on("members", async (val) => {
     state.members = normalizeMembers(val);
+    if (!state.taskDraft) {
+      const current = state.members[state.selectedMember];
+      if (current) state.taskDraft = current.task || "";
+    }
 
     if (!membersReady) {
       membersReady = true;
