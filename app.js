@@ -644,10 +644,8 @@ function renderControl() {
     return;
   }
   let current = state.members[state.selectedMember];
-  if (!current) {
-    current = members.find((m) => m.id === "muse") || members[0];
-    state.selectedMember = current.id;
-  }
+  const fallback = members.find((m) => m.id === "muse") || members[0];
+  if (!current) current = fallback;
 
   const hadFocus = document.activeElement && document.activeElement.id === "taskInput";
 
@@ -1103,7 +1101,11 @@ async function inviteMember() {
     if (nameInput) nameInput.value = "";
     if (roleInput) roleInput.value = "";
     closeModal("invite");
-    selectMember(id);
+    state.selectedMember = id;
+    state.taskDraft = "";
+    if (state.tab !== "floor") setTab("floor");
+    renderFloor();
+    renderControl();
     toast(name + " 님을 초대했어요");
   } catch (err) {
     console.warn(err);
